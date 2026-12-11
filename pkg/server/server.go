@@ -76,6 +76,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/reviewed", s.markReviewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/seen", s.markSeen)
 	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/snooze", s.snooze)
+	mux.HandleFunc("PUT /api/prs/{owner}/{repo}/{number}/ignore", s.ignore)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed", s.markViewed)
 	mux.HandleFunc("POST /api/prs/{owner}/{repo}/{number}/viewed/sync", s.syncViewed)
 	mux.HandleFunc("GET /api/prs/{owner}/{repo}/{number}/threads", s.reviewThreads)
@@ -255,9 +256,10 @@ func pendingUpdates(listed map[github.RepoRef][]github.PRSummary, tracked []trac
 // me by name that I have not opened since the last push, review threads
 // waiting on my reply since I last opened it, or a push since I last opened
 // it, after the revision I marked reviewed or not. Of drafts and my own
-// only the replies count. A snoozed one has nothing until it wakes.
+// only the replies count. An ignored one has nothing until the user
+// un-ignores it, and a snoozed one has nothing until it wakes.
 func updateReason(sum github.PRSummary, t *tracker.PR, me string) string {
-	if t != nil && t.Asleep(sum, time.Now()) {
+	if t != nil && (!t.Ignore.At.IsZero() || t.Asleep(sum, time.Now())) {
 		return ""
 	}
 	replies := sum.Waiting > 0 && (t == nil || t.Seen.At.Before(sum.WaitingAt))
@@ -439,8 +441,8 @@ func idleDays(s string) int {
 // now: no activity for idleDays days or more. Activity is GitHub's
 // updatedAt, which a push, a comment, a review or an edit moves; the
 // listing has no time of the last push, and the comment times it reads
-// are of the last review threads alone. Drafts and snoozed pull requests
-// are never stale: they are quiet on purpose.
+// are of the last review threads alone. Drafts, snoozed and ignored pull
+// requests are never stale: they are quiet on purpose.
 func (f prFilter) idle(sum github.PRSummary, snoozed bool, now time.Time) bool {
 	return f.idleDays > 0 && !sum.Draft && !snoozed && !sum.UpdatedAt.IsZero() &&
 		now.Sub(sum.UpdatedAt) >= time.Duration(f.idleDays)*24*time.Hour
@@ -448,8 +450,8 @@ func (f prFilter) idle(sum github.PRSummary, snoozed bool, now time.Time) bool {
 
 // statusOrder lists the review statuses of the inbox in the order its
 // sections come: what needs you first, the reviews GitHub asks of you, then
-// of your teams, and last the snoozed ones.
-var statusOrder = []string{"review", "team", "changed", "updated", "unopened", "unreviewed", "seen", "mine", "draft", "snoozed"}
+// of your teams, and last the snoozed and ignored ones.
+var statusOrder = []string{"review", "team", "changed", "updated", "unopened", "unreviewed", "seen", "mine", "draft", "snoozed", "ignored"}
 
 // SectionRows is how many rows of each section the inbox shows grouped by
 // status, all on one page: every section shows, however long the ones before
@@ -461,10 +463,13 @@ const SectionRows = 10
 // whose review of theirs it asks, as asks tells it. The first rule that holds
 // decides, so each pull request has one status. One opened with no revision
 // reviewed, by a mark or by approving or requesting changes on GitHub, which
-// a sync takes as the mark, still waits for a review. A snoozed one is
-// "snoozed" until it wakes, whatever else holds.
+// a sync takes as the mark, still waits for a review. An ignored one is
+// "ignored" until the user un-ignores it, and a snoozed one is "snoozed"
+// until it wakes, whatever else holds.
 func prStatus(sum github.PRSummary, t *tracker.PR, me, asked string) string {
 	switch {
+	case t != nil && !t.Ignore.At.IsZero():
+		return "ignored"
 	case t != nil && t.Asleep(sum, time.Now()):
 		return "snoozed"
 	case me != "" && strings.EqualFold(sum.Author, me):
@@ -536,7 +541,8 @@ func (f prFilter) match(sum github.PRSummary, tracked *tracker.PR) (ok, waiting 
 	now := time.Now()
 	text := newPRText(sum)
 	text.snoozed = tracked != nil && tracked.Asleep(sum, now)
-	text.stale = f.idle(sum, text.snoozed, now)
+	text.ignored = tracked != nil && !tracked.Ignore.At.IsZero()
+	text.stale = f.idle(sum, text.snoozed || text.ignored, now)
 	switch {
 	case f.text != nil && !f.text(text),
 		len(f.authors) > 0 && !slices.ContainsFunc(f.authors, is(sum.Author)),
@@ -741,7 +747,7 @@ func (s *Server) openPRs(w http.ResponseWriter, r *http.Request) {
 		row.Asks = asks(sum.Requested, filter.me, filter.teams)
 		row.AskedAt = askedAt(sum, row.Asks, filter.me)
 		row.Status = prStatus(sum, row.Tracked, filter.me, row.Asks)
-		row.Stale = filter.idle(sum, row.Status == "snoozed", time.Now())
+		row.Stale = filter.idle(sum, row.Status == "snoozed" || row.Status == "ignored", time.Now())
 		if row.Status == "mine" && listed {
 			var owners []string
 			if row.Tracked != nil {
@@ -1220,6 +1226,34 @@ func (s *Server) snooze(w http.ResponseWriter, r *http.Request) {
 		body = tracker.Snooze{}
 	}
 	updated, err := s.store.Update(pr.Key(), func(p *tracker.PR) { p.Snooze = body })
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// ignore ignores the pull request the body says, or un-ignores it when the
+// body says so. No event wakes an ignored one: only the user un-ignores.
+func (s *Server) ignore(w http.ResponseWriter, r *http.Request) {
+	pr, ok := s.lookup(w, r)
+	if !ok {
+		return
+	}
+	var body struct {
+		On bool `json:"on"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<10)).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, err)
+		return
+	}
+	updated, err := s.store.Update(pr.Key(), func(p *tracker.PR) {
+		if body.On {
+			p.Ignore = tracker.Ignore{At: time.Now()}
+		} else {
+			p.Ignore = tracker.Ignore{}
+		}
+	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/alessio-perugini/dejadiff/pkg/github"
 )
@@ -81,6 +82,81 @@ func TestStoreUpdate(t *testing.T) {
 				t.Errorf("stored %v, want %v", got, tt.wantTitles)
 			}
 		})
+	}
+}
+
+// An ignored pull request keeps its ignore, and keeps a snooze set beside
+// it, through the store's file: the flags are separate, and each one
+// survives on its own.
+func TestStoreIgnore(t *testing.T) {
+	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name       string
+		snooze     Snooze
+		ignore     Ignore
+		wantSnooze Snooze
+		wantIgnore Ignore
+	}{
+		{name: "an ignored pull request keeps its ignore", ignore: Ignore{At: at}, wantIgnore: Ignore{At: at}},
+		{name: "a snooze and an ignore on the same pull request keep both", snooze: Snooze{Head: "b", Until: at}, ignore: Ignore{At: at}, wantSnooze: Snooze{Head: "b", Until: at}, wantIgnore: Ignore{At: at}},
+		{name: "un-ignoring a snoozed pull request keeps the snooze", snooze: Snooze{Head: "b"}, wantSnooze: Snooze{Head: "b"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			store.prs["o/r#1"] = PR{PRRef: github.PRRef{Owner: "o", Repo: "r", Number: 1}, Title: "one"}
+
+			got, err := store.Update("o/r#1", func(p *PR) { p.Snooze, p.Ignore = tt.snooze, tt.ignore })
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Snooze != tt.wantSnooze || got.Ignore != tt.wantIgnore {
+				t.Errorf("returned snooze %+v and ignore %+v, want %+v and %+v", got.Snooze, got.Ignore, tt.wantSnooze, tt.wantIgnore)
+			}
+			loaded, err := LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := loaded.Get("o/r#1")
+			if !ok {
+				t.Fatal("o/r#1 is no longer tracked")
+			}
+			if got.Snooze != tt.wantSnooze || got.Ignore != tt.wantIgnore {
+				t.Errorf("loaded snooze %+v and ignore %+v, want %+v and %+v", got.Snooze, got.Ignore, tt.wantSnooze, tt.wantIgnore)
+			}
+		})
+	}
+}
+
+// A zero Ignore{} marshals away, and an ignore set on a pull request
+// round-trips through JSON unchanged, as the Seen and Snooze flags' do.
+func TestIgnoreJSON(t *testing.T) {
+	at := time.Date(2026, 11, 25, 12, 0, 0, 0, time.UTC)
+	var keys map[string]json.RawMessage
+	data, err := json.Marshal(PR{Ignore: Ignore{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &keys); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := keys["ignore"]; ok {
+		t.Errorf("a zero ignore wrote %s", data)
+	}
+	data, err = json.Marshal(PR{Ignore: Ignore{At: at}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back PR
+	if err := json.Unmarshal(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	if back.Ignore != (Ignore{At: at}) {
+		t.Errorf("round trip %+v, want %+v", back.Ignore, Ignore{At: at})
 	}
 }
 

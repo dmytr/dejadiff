@@ -16,21 +16,22 @@ import (
 // then AND, then OR, and the operators count only in upper case, so "or"
 // in a title is still a word. label:, author:, branch: and title: look at
 // that field alone, is:draft and is:ready at the draft state, is:snoozed
-// at a snooze not woken yet, is:waiting at the review threads waiting on
-// the viewer's reply, is:stale at whether it has gone quiet, as
-// prFilter.idle tells it, review: at the review decision and checks: at the
-// checks of the head, as reviewDecisions and checkResults name them, and
-// is:conflicting at whether it conflicts with its base; any other word with
-// a colon is a word. A search that does not parse whole is read as far as
-// it makes sense: a missing ) closes at the end, a stray ) or an
-// operator with nothing to join is skipped.
+// at a snooze not woken yet, is:ignored at an ignore not undone by hand,
+// is:waiting at the review threads waiting on the viewer's reply, is:stale
+// at whether it has gone quiet, as prFilter.idle tells it, review: at the
+// review decision and checks: at the checks of the head, as reviewDecisions
+// and checkResults name them, and is:conflicting at whether it conflicts
+// with its base; any other word with a colon is a word. A search that
+// does not parse whole is read as far as it makes sense: a missing )
+// closes at the end, a stray ) or an operator with nothing to join is
+// skipped.
 
 // prText is a pull request as a search reads it, lower case.
 type prText struct {
 	sum                        github.PRSummary
 	all, title, author, branch string
 	labels                     []string
-	snoozed, stale             bool
+	snoozed, ignored, stale    bool
 }
 
 func newPRText(sum github.PRSummary) prText {
@@ -234,6 +235,8 @@ func prTerm(t token) prQuery {
 			return func(p prText) bool { return p.sum.Mergeable == "CONFLICTING" }
 		case "snoozed":
 			return func(p prText) bool { return p.snoozed }
+		case "ignored":
+			return func(p prText) bool { return p.ignored }
 		case "waiting":
 			return func(p prText) bool { return p.sum.Waiting > 0 }
 		case "stale":

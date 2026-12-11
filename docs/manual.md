@@ -82,9 +82,9 @@ builder that keeps multi-platform images.
   GitHub, and *Up to date* the rest, nothing pushed since you last
   reviewed them. *Your pull requests*, the ones you opened, and
   *Drafts*, the drafts of others, come last whatever their state, then
-  *Snoozed*. Each pull
+  *Snoozed* and last of all *Ignored*. Each pull
   request is in one section, the first of that order that holds, the
-  snoozed ones, your own and the drafts first; a sync never moves one to
+  ignored and snoozed ones, your own and the drafts first; a sync never moves one to
   another, opening it or marking it reviewed can, and so can GitHub asking
   a review or no longer asking it. dejadiff tells your own by the login of its
   token: without GitHub it cannot, and they fall where the others would. *Snooze*, the clock at the end of a
@@ -98,14 +98,22 @@ builder that keeps multi-platform images.
   listing or sync sees them, and then it goes back to the section it would
   be in. Its row in *Snoozed* says what it waits for, *until checks pass*,
   *until approved* or a date, and has *Unsnooze*. The snooze is kept with the pull request, so every browser
-  sees it.
+  sees it. *Ignore*, beside the *Snooze* choices in the row menu and in the
+  ⋯ menu of a pull request's header, takes one out for good: no push, no
+  date, no passing check or approval wakes it, only you, with *Un-ignore*,
+  brings it back. Its row in *Ignored* says when you ignored it, *ignored 3d
+  ago*, and has *Un-ignore*. The ignore is kept with the pull request, so
+  every browser sees it, and an ignored one that is also snoozed shows under
+  *Ignored*, never under *Snoozed*; un-ignoring returns it to whatever its
+  snooze allows.
   To act on several pull requests at once, select their rows: a row's
   checkbox shows in the place of its review mark while the pointer is over
   the row or the focus on it, and on every row while any is selected. `x`
   selects the row with the focus or clears it, Shift-click picks every row
   from the one picked last to it, and the checkbox over the list selects
   every row shown, or none. A bar over the list then counts them and has
-  *Snooze*, with the choices of a row's, *Unsnooze*, *Mark seen*, which
+  *Snooze*, with the choices of a row's, *Unsnooze*, *Ignore*, *Un-ignore*,
+  *Mark seen*, which
   marks each seen at its latest push as opening it does, so it leaves
   *Updated since you looked* or *Not opened yet*, *Approve*, and *Clear*;
   `Esc` clears too. *Approve* posts an approving review on GitHub for each
@@ -113,7 +121,8 @@ builder that keeps multi-platform images.
   checks pass, at the push dejadiff synced; it asks first, saying how many,
   and never takes one a person opened, yours included. An action that does
   not apply to some of the rows, as *Until its checks pass* to one whose
-  checks pass, *Unsnooze* to one not snoozed, *Mark seen* to one seen
+  checks pass, *Unsnooze* to one not snoozed, *Un-ignore* to one not
+  ignored, *Mark seen* to one seen
   already or *Approve* to one with failing checks, leaves those out: the
   bar says *2 of 5* next to it, and the message after it how many it skipped. The selection
   stays while the rows do, through a sort, a filter or a fold, and keeps
@@ -121,7 +130,7 @@ builder that keeps multi-platform images.
   The nav on the left lists the sections, and a click on one shows it
   alone. Its counts keep to every other filter, so they add up to the pull
   requests the list shows; a section with none is dimmed. *Up to date*,
-  your pull requests, the drafts and *Snoozed* start folded, a header alone where
+  your pull requests, the drafts, *Snoozed* and *Ignored* start folded, a header alone where
   their rows would be. A click on a folded header opens it, a click on the
   arrow of an open one folds it, `za` does either, and the browser
   remembers. Resting the pointer on a section's name says what it holds. A section is its name, its count and how long
@@ -211,8 +220,8 @@ builder that keeps multi-platform images.
   section. A grey *idle 12d* chip marks a pull request gone quiet: no
   activity for 7 days or more, the date of the last one on hover.
   Activity is GitHub's last update of the pull request, which a push, a
-  comment, a review or an edit moves. Drafts and snoozed pull requests
-  never get it, since they are quiet on purpose. `:set idle=14` changes
+  comment, a review or an edit moves. Drafts, snoozed and ignored pull
+  requests never get it, since they are quiet on purpose. `:set idle=14` changes
   the days, `:set idle=0` turns the chip off, and `:set idle` tells the
   days set; your browser remembers them. *Idle 7d or more*, in *Pushes*,
   or `is:stale` keeps those pull requests, in the address and in saved
@@ -230,7 +239,8 @@ builder that keeps multi-platform images.
   `OR`; the operators count only in upper case. `label:`, `author:`,
   `branch:` and `title:` look at that field alone (a label or author by
   its whole name), `is:draft` and `is:ready` at the draft state,
-  `is:snoozed` at a snooze not woken yet, `is:waiting` at the threads
+  `is:snoozed` at a snooze not woken yet, `is:ignored` at an ignore not
+  undone by hand, `is:waiting` at the threads
   waiting on your reply, `is:stale` at the idle chip, `is:conflicting` at a conflict with the base, `review:approved`,
   `review:changes_requested`, `review:required` and `review:none` at the
   review decision, as on GitHub, and `checks:failing`, `checks:pending`,
@@ -443,9 +453,10 @@ builder that keeps multi-platform images.
   you last opened one, after the revision you marked reviewed or not.
   Opening one clears it until the next push, or the next comment waiting
   on you; for drafts and your own pull requests only the replies count,
-  and the snoozed ones and reviews asked of a team stay out. A snoozed one
+  and the snoozed, ignored and reviews asked of a team stay out. A snoozed one
   comes back when it wakes, by a push, a date, its checks passing or its
-  approval, for whatever it has new then. The bell
+  approval, for whatever it has new then; an ignored one comes back only
+  when you un-ignore it, for whatever it has new then. The bell
   lists them, reviews asked first, then the replies, each opening its pull
   request. *Desktop notifications*, at its foot, off until you turn it on,
   says which pull request got new, while a dejadiff page is
@@ -1137,7 +1148,7 @@ filtered by what you type, with no prefix to learn.
   at the right, so the palette teaches the keys, and `:w`, `:wq` and `:q`.
   On a pull request, the actions of the ⋯ menus too: *Sync with GitHub*
   (`:e!`), *Copy checkout command*, *Local clone…*, the *Snooze* choices or
-  *Unsnooze*, *Ask … for a review again* for each reviewer the header
+  *Unsnooze*, *Ignore* or *Un-ignore*, *Ask … for a review again* for each reviewer the header
   offers it for, and *Merge…*, *Enable auto-merge…* or *Update branch…*
   when the menu offers them. On a diff of files, *Turn on file filter: …*
   or *Turn off file filter: …* for each saved file filter, and *Turn off

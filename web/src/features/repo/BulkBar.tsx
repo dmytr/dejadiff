@@ -1,4 +1,4 @@
-import { AlarmClock, AlarmClockOff, Check, ChevronDown, Eye, X } from 'lucide-react';
+import { AlarmClock, AlarmClockOff, Check, CheckCheck, ChevronDown, Eye, EyeOff, X } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -6,6 +6,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { api, prPath } from '@/lib/api';
 import { approvals } from '@/lib/deps';
 import { num, plural } from '@/lib/format';
+import { ignore } from '@/lib/ignore';
 import { choices, skipped, split } from '@/lib/selection';
 import { snooze, snoozes } from '@/lib/snooze';
 import { seenState, type Row } from './data';
@@ -30,8 +31,9 @@ const synced = (row: Row) => Boolean(row.tracked?.revisions?.some((r) => r.sha =
 const unseen = (row: Row) => seenState(row.tracked, row.sum.headOid, row.sum.forcePushes) !== 'seen';
 
 // BulkBar acts on the rows selected at once: snooze them, unsnooze them,
-// mark them seen, as opening each does, or clear the selection. An action
-// that does not apply to some of them leaves those out and says how many.
+// ignore them, un-ignore them, mark them seen, as opening each does, or
+// clear the selection. An action that does not apply to some of them leaves
+// those out and says how many.
 // Each goes through the endpoint of a single pull request, all at once,
 // and onDone lists the page again.
 export function BulkBar({ owner, repo, rows, onClear, onDone }: {
@@ -60,6 +62,8 @@ export function BulkBar({ owner, repo, rows, onClear, onDone }: {
 
   const snoozing = choices(rows, SNOOZES.map(([key]) => key), offers);
   const sleeping = split(rows, (row) => row.sum.status === 'snoozed');
+  const ignoring = split(rows, (row) => Boolean(row.tracked));
+  const ignored = split(rows, (row) => row.sum.status === 'ignored');
   const seeing = split(rows, (row) => synced(row) && unseen(row));
   const notSynced = seeing.skip.filter((row) => !synced(row)).length;
   const approving = approvals(rows, (row) => row.sum, synced);
@@ -118,13 +122,37 @@ export function BulkBar({ owner, repo, rows, onClear, onDone }: {
       <Button
         variant="ghost"
         size="sm"
+        data-key="bulk-ignore"
+        disabled={busy || !ignoring.apply.length}
+        title={ignoring.apply.length ? 'Ignore them: out of the inbox until you un-ignore them, no event wakes them' : 'None of them is tracked yet'}
+        onClick={() => run(ignoring.apply, 'Ignored', skipped(ignoring.skip.length, 'not tracked yet'), (row) => ignore(ref(row), true))}
+      >
+        <EyeOff />
+        Ignore
+        {ignoring.apply.length > 0 && ignoring.skip.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{of(ignoring.apply.length)}</span>}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
+        data-key="bulk-unignore"
+        disabled={busy || !ignored.apply.length}
+        title={ignored.apply.length ? 'Put them back in their sections' : 'None of them is ignored'}
+        onClick={() => run(ignored.apply, 'Un-ignored', skipped(ignored.skip.length, 'not ignored'), (row) => ignore(ref(row), false))}
+      >
+        <Eye />
+        Un-ignore
+        {ignored.apply.length > 0 && ignored.skip.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{of(ignored.apply.length)}</span>}
+      </Button>
+      <Button
+        variant="ghost"
+        size="sm"
         data-key="bulk-seen"
         disabled={busy || !seeing.apply.length}
         title={seeing.apply.length ? 'Mark them seen at their latest push, as opening each does: Updated since you looked and Not opened yet let them go' : 'Every one is seen at its latest push already, or not synced yet'}
         onClick={() => run(seeing.apply, 'Marked seen', skipped(seeing.skip.length - notSynced, 'already seen') + skipped(notSynced, 'not synced yet'),
           (row) => api(`${prPath(ref(row))}/seen`, { method: 'POST', body: { head: row.sum.headOid, forcePushes: row.sum.forcePushes } }))}
       >
-        <Eye />
+        <CheckCheck />
         Mark seen
         {seeing.apply.length > 0 && seeing.skip.length > 0 && <span className="text-xs text-muted-foreground tabular-nums">{of(seeing.apply.length)}</span>}
       </Button>

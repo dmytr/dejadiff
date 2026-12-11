@@ -99,6 +99,7 @@ func TestStale(t *testing.T) {
 		name, query    string
 		age            time.Duration
 		draft, snoozed bool
+		ignored        bool
 		want, kept     bool // the row's chip, and whether the query keeps it
 	}{
 		{name: "quiet a week", query: "q=is:stale", age: 7*day + time.Minute, want: true, kept: true},
@@ -109,6 +110,12 @@ func TestStale(t *testing.T) {
 		{name: "stale flag, active", query: "stale=1", age: day, kept: false},
 		{name: "draft", query: "q=is:stale", age: 30 * day, draft: true, kept: false},
 		{name: "snoozed", query: "q=is:stale", age: 30 * day, snoozed: true, kept: false},
+		{name: "ignored", query: "q=is:stale", age: 30 * day, ignored: true, kept: false},
+		{name: "ignored, however old", query: "q=is:stale", age: 300 * day, ignored: true, kept: false},
+		{name: "ignored, no filter", age: 30 * day, ignored: true, kept: true},
+		{name: "ignored, searchable", query: "q=is:ignored", age: 30 * day, ignored: true, kept: true},
+		{name: "snoozed, not ignored, searchable", query: "q=is:ignored", age: 30 * day, snoozed: true, kept: false},
+		{name: "untracked, not ignored, searchable", query: "q=is:ignored", age: 30 * day, want: true, kept: false},
 		{name: "longer idle", query: "q=is:stale&idle=14", age: 8 * day, kept: false},
 		{name: "shorter idle", query: "q=is:stale&idle=2", age: 3 * day, want: true, kept: true},
 		{name: "idle off", query: "q=is:stale&idle=0", age: 300 * day, kept: false},
@@ -128,7 +135,10 @@ func TestStale(t *testing.T) {
 			if tt.snoozed {
 				tracked = &tracker.PR{Snooze: tracker.Snooze{Head: "h"}}
 			}
-			if got := f.idle(sum, tt.snoozed, time.Now()); got != tt.want {
+			if tt.ignored {
+				tracked = &tracker.PR{Ignore: tracker.Ignore{At: time.Now()}}
+			}
+			if got := f.idle(sum, tt.snoozed || tt.ignored, time.Now()); got != tt.want {
 				t.Errorf("idle = %v, want %v", got, tt.want)
 			}
 			if kept, _ := f.match(sum, tracked); kept != tt.kept {

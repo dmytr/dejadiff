@@ -12,8 +12,8 @@ export const SORTS = [['', 'Recently updated'], ['updated-asc', 'Least recently 
 const SORT_KEYS = new Set<string>(SORTS.map(([key]) => key));
 
 // STATUSES are the sections of the list, in their order, what needs you
-// first, the reviews GitHub asks of you, then of your teams, the snoozed
-// ones last: each open pull request's status, which the server tells
+// first, the reviews GitHub asks of you, then of your teams, the snoozed and
+// ignored ones last: each open pull request's status, which the server tells
 // (prStatus in server.go), with the section's name and why a pull request
 // is in it.
 export const STATUSES = [
@@ -27,6 +27,7 @@ export const STATUSES = [
   ['mine', 'Your pull requests', 'opened by you'],
   ['draft', 'Drafts', 'drafts by others, whatever their state'],
   ['snoozed', 'Snoozed', 'out of the way until their next push, a date, passing checks or an approval'],
+  ['ignored', 'Ignored', 'kept out of the way until you un-ignore it'],
 ] as const;
 export type Status = (typeof STATUSES)[number][0];
 export const STATUS_KEYS: Status[] = STATUSES.map(([key]) => key);
@@ -46,6 +47,7 @@ export const STATUS_TONE: Record<string, 'success' | 'warning' | 'danger' | 'inf
   mine: 'muted',
   draft: 'muted',
   snoozed: 'muted',
+  ignored: 'muted',
 };
 export const PAGE_SIZE = 25; // rows of a page of the list, the server's PageSize
 

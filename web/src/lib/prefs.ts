@@ -60,7 +60,7 @@ const KEYS: Record<keyof Prefs, [string, unknown]> = {
   sidebarHidden: ['dejadiff:sidebar-hidden', false],
   prSidebarHidden: ['dejadiff:pr-sidebar-hidden', true],
   flat: ['dejadiff:flat', false],
-  folded: ['dejadiff:folded', ['seen', 'mine', 'draft', 'snoozed']],
+  folded: ['dejadiff:folded', ['seen', 'mine', 'draft', 'snoozed', 'ignored']],
   closedOpen: ['dejadiff:closed-open', false],
   sideTab: ['dejadiff:side-tab', 'files'],
   threads: ['dejadiff:threads', 'open'],

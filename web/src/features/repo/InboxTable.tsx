@@ -1,4 +1,4 @@
-import { AlarmClock, ArrowRight, ChevronRight, Layers, MessageSquare, MessageSquareReply } from 'lucide-react';
+import { AlarmClock, ArrowRight, ChevronRight, Eye, EyeOff, Layers, MessageSquare, MessageSquareReply } from 'lucide-react';
 import { type MouseEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { GitHubAvatar } from '@/components/avatar';
@@ -8,6 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { api, prPath } from '@/lib/api';
 import { blockerLine, type FailedCheck, firstFailed } from '@/lib/blocker';
 import { NO_ESTIMATE, sinceHolds } from '@/lib/effort';
+import { ignore, ignoredSince } from '@/lib/ignore';
 import { askLanding } from '@/lib/landing';
 import { num, plural, shortAge, when } from '@/lib/format';
 import { usePref } from '@/lib/prefs';
@@ -354,6 +355,42 @@ function RowSnooze({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: R
   );
 }
 
+// RowIgnore is the ignore action of a tracked row, beside its snooze: on an
+// ignored one an always shown Un-ignore, on any other an Ignore that shows
+// while the pointer is over the row or the focus on it. Either changes the
+// list, which onSnoozed reloads.
+function RowIgnore({ sum, tracked, o }: { sum: OpenRow; tracked: PR | null; o: RowOptions }) {
+  if (!tracked) return null;
+  const set = (on: boolean) =>
+    ignore({ owner: o.owner, repo: o.repo, number: sum.number }, on).then(o.onSnoozed, (err: Error) => toast.error(err.message));
+  if (sum.status === 'ignored') {
+    return (
+      <button
+        type="button"
+        data-key={`unignore:#${sum.number}`}
+        title="Put it back in its section"
+        aria-label={`Un-ignore #${sum.number}`}
+        onClick={() => set(false)}
+        className="shrink-0 rounded-md p-1 text-highlight-text hover:bg-accent"
+      >
+        <Eye className="size-3.5" />
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      data-key={`ignore:#${sum.number}`}
+      title="Ignore it: kept out of the way until you un-ignore it, no event wakes it"
+      aria-label={`Ignore #${sum.number}`}
+      onClick={() => set(true)}
+      className="shrink-0 rounded-md p-1 text-muted-foreground opacity-0 group-hover/row:opacity-100 hover:bg-accent hover:text-foreground focus-visible:opacity-100 max-md:hidden"
+    >
+      <EyeOff className="size-3.5" />
+    </button>
+  );
+}
+
 const lines = (n: number) => `${num(n)} ${n === 1 ? 'line' : 'lines'}`;
 
 // SizeText is the size of a revision without its generated files, which its
@@ -499,6 +536,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
             <JiraChips links={sum.jira} tabIndex={-1} />
             <SyncNote tracked={tracked} sync={sync} />
             {sum.status === 'snoozed' && tracked?.snooze && <span title={STATUS_NAME.snoozed}>snoozed {wakes(tracked.snooze)}</span>}
+            {sum.status === 'ignored' && tracked?.ignore && <span title={STATUS_NAME.ignored}>{ignoredSince(tracked.ignore)}</span>}
             {asksShown && (
               <span title={asksWhy || undefined} className={cn(sum.asks === 'me' && 'font-medium text-danger')}>
                 {sum.asks === 'me' ? 'asks you' : `asks @${sum.asks!.split('/').pop()}`}
@@ -516,6 +554,7 @@ function InboxRow({ row: { sum, tracked, sync, seenNow }, o }: { row: Row; o: Ro
           <BlockerLine sum={sum} tracked={tracked} o={o} />
         </div>
         <RowSnooze sum={sum} tracked={tracked} o={o} />
+        <RowIgnore sum={sum} tracked={tracked} o={o} />
       </div>
       <span className="max-md:hidden">
         <RowIcons owner={o.owner} repo={o.repo} sum={sum} />

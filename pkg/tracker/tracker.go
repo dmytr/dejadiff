@@ -56,6 +56,7 @@ type PR struct {
 	Reviewed    string    `json:"reviewed,omitempty"` // head SHA the user last marked as reviewed
 	Seen        Seen      `json:"seen,omitzero"`      // the branch when the user last opened the pull request
 	Snooze      Snooze    `json:"snooze,omitzero"`    // keeps it out of the inbox until its next push, a date or a state
+	Ignore      Ignore    `json:"ignore,omitzero"`    // keeps it out of the inbox until the user un-ignores it
 	SyncedAt    time.Time `json:"syncedAt"`
 	SyncError   string    `json:"syncError,omitempty"`
 	// Pushes are the force pushes of the head and BasePushes those of the base
@@ -227,6 +228,13 @@ type Snooze struct {
 	Head  string    `json:"head"`
 	Until time.Time `json:"until,omitzero"`
 	On    string    `json:"on,omitempty"`
+}
+
+// Ignore keeps a pull request out of the inbox, the bell and the
+// notifications until the user un-ignores it: no event wakes it. At is
+// when the user ignored it, which the row badge shows.
+type Ignore struct {
+	At time.Time `json:"at"`
 }
 
 // Asleep tells whether the pull request, as sum lists it last, is snoozed at

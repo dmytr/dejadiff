@@ -97,6 +97,7 @@ export interface PR {
   reviewed?: string;
   seen?: Seen;
   snooze?: { head: string; until?: string; on?: 'checks' | 'approved' };
+  ignore?: { at: string };
   syncedAt: string;
   syncError?: string;
   pushes?: ForcePush[];

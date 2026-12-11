@@ -22,6 +22,7 @@ import { lastRepoPage as lastRepoStore } from '@/features/home/last';
 import { pollUpdates } from '@/features/shell/updates';
 import { addPaletteItems } from '@/features/shell/palette';
 import { snooze, snoozes, wakes } from '@/lib/snooze';
+import { ignore } from '@/lib/ignore';
 import { setPageTitle as setShellTitle, crumbsStore } from '@/features/shell/slots';
 import { say as saySlot, ask as askSlot, markError } from '@/features/keys/registry';
 import { avatarHTML } from '@/components/avatar';
@@ -1647,7 +1648,8 @@ function renderHeader(page) {
     }, 'Local clone…'),
     el('p', { class: 'menu-note', title: when(pr.syncedAt) }, syncing ? 'syncing…' : `synced ${ago(pr.syncedAt)}`),
     ...landingItems(page, () => actions.close()),
-    ...snoozeItems(page, () => actions.close())],
+    ...snoozeItems(page, () => actions.close()),
+    ...ignoreItems(page, () => actions.close())],
   });
   // The note says how long ago the sync was when the menu opens, not when
   // the header was drawn.
@@ -1749,6 +1751,47 @@ function snoozeChoices(page) {
 // each closing the menu first.
 function snoozeItems(page, close) {
   const { note, choices } = snoozeChoices(page);
+  if (!choices.length) return [];
+  return [el('p', { class: 'menu-note' }, note), ...choices.map((c) => el('button', {
+    class: 'menu-item', type: 'button', 'data-key': c.key, title: c.title, onclick: () => {
+      close();
+      c.run();
+    },
+  }, c.text))];
+}
+
+// ignoreChoices are the Ignore action of an open pull request, beside
+// snoozeChoices: an Ignore on a PR that is not ignored, an Un-ignore on one
+// that is. No event wakes an ignored one: only the user un-ignores it. Each
+// redraws the header; the menu and the palette list them.
+function ignoreChoices(page) {
+  const { pr } = page;
+  if (pr.state !== 'OPEN') return { note: '', choices: [] };
+  const ignored = Boolean(pr.ignore?.at);
+  const set = async (on) => {
+    try {
+      page.pr.ignore = (await ignore(pr, on)).ignore;
+    } catch (err) {
+      say(`Could not ${on ? 'ignore' : 'un-ignore'} it: ${err.message}`, true);
+      return;
+    }
+    renderHeader(page);
+    pollUpdates();
+    say(on ? 'Ignored: out of the inbox, the bell and the notifications' : 'Un-ignored: back in its section of the list');
+  };
+  if (ignored) {
+    return { note: 'Ignored: no event wakes it, only you un-ignore it', choices: [{ key: 'unignore', text: 'Un-ignore', title: 'Put it back in its section of the list', run: () => set(false) }] };
+  }
+  return {
+    note: 'Ignore: keeps it out of the inbox, the bell and the notifications',
+    choices: [{ key: 'ignore', text: 'Ignore', title: 'Keep it out of the way until you un-ignore it, no event wakes it', run: () => set(true) }],
+  };
+}
+
+// ignoreItems end the ⋯ menu of an open pull request: the Ignore action,
+// beside the snooze items, closing the menu first.
+function ignoreItems(page, close) {
+  const { note, choices } = ignoreChoices(page);
   if (!choices.length) return [];
   return [el('p', { class: 'menu-note' }, note), ...choices.map((c) => el('button', {
     class: 'menu-item', type: 'button', 'data-key': c.key, title: c.title, onclick: () => {
@@ -7597,6 +7640,8 @@ function paletteItemsOf(page) {
     action('clone', 'Local clone…', () => cloneDialog.set({ owner: pr.owner, repo: pr.repo }),
       { title: `The folder of your own clone of ${pr.owner}/${pr.repo}, for Open in editor`, keywords: ['editor'] }),
     ...snoozeChoices(page).choices.map((c) => action(c.key, c.key === 'unsnooze' ? c.text : `Snooze ${c.text.charAt(0).toLowerCase()}${c.text.slice(1)}`, c.run,
+      { title: c.title })),
+    ...ignoreChoices(page).choices.map((c) => action(c.key, c.key === 'unignore' ? c.text : `Ignore ${pr.owner}/${pr.repo}#${pr.number}`, c.run,
       { title: c.title })),
     ...(page.reviewers?.list || []).filter((r) => reRequestable(page, r)).map((r) => action(`rerequest ${r.login}`, `Ask ${r.login} for a review again`,
       () => reRequest(page, r.login), { title: 'GitHub notifies them and waits for them', keywords: ['re-request'] })),

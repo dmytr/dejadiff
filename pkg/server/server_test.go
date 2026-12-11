@@ -114,7 +114,7 @@ func TestOpenPRsPage(t *testing.T) {
 
 	// By status, the fixture has #3 changed since the review, #9 and #12
 	// updated since seen, #6 seen, the drafts and the 20 others not opened.
-	base := map[string]int{"review": 0, "team": 0, "changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6, "snoozed": 0}
+	base := map[string]int{"review": 0, "team": 0, "changed": 1, "updated": 2, "unopened": 20, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 6, "snoozed": 0, "ignored": 0}
 	// Their minutes: #3 L, #9 and #12 XS, #6 M; the 20 not opened and the
 	// drafts have no estimate.
 	baseMinutes := map[string]int{"changed": 120, "updated": 10, "seen": 45}
@@ -160,7 +160,7 @@ func TestOpenPRsPage(t *testing.T) {
 			name: "grouped, the reviews asked of me come first, then my teams'", path: "o/r/open?group=status&me=alice&team=O/Core",
 			wantPage: 1, wantPages: 1, wantTotal: 30, wantFirst: 13, wantRows: 25,
 			wantHead:   []string{"#13:review@me", "#7:review@me", "#11:team@o/core", "#3:changed", "#9:updated", "#29:unopened"},
-			wantCounts: map[string]int{"review": 2, "team": 1, "changed": 1, "updated": 1, "unopened": 7, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3, "snoozed": 0},
+			wantCounts: map[string]int{"review": 2, "team": 1, "changed": 1, "updated": 1, "unopened": 7, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3, "snoozed": 0, "ignored": 0},
 			wantSaved:  aliceSaved,
 		},
 		{
@@ -203,19 +203,19 @@ func TestOpenPRsPage(t *testing.T) {
 		{
 			name: "your own sorted otherwise", path: "o/r/open?me=alice&status=mine&sort=created-asc", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 2, wantRows: 15,
 			wantHead:   []string{"#2:mine!ready", "#4:mine!conflicts", "#6:mine!ready"},
-			wantCounts: map[string]int{"review": 2, "team": 0, "changed": 1, "updated": 1, "unopened": 8, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3, "snoozed": 0},
+			wantCounts: map[string]int{"review": 2, "team": 0, "changed": 1, "updated": 1, "unopened": 8, "unreviewed": 0, "seen": 0, "mine": 15, "draft": 3, "snoozed": 0, "ignored": 0},
 			wantSaved:  aliceSaved,
 		},
 		{name: "an unknown status keeps nothing", path: "o/r/open?status=bogus", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{name: "none keeps nothing and counts all", path: "o/r/open?status=none", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantCounts: base},
 		{
 			name: "counts honour the other filters", path: "o/r/open?author=alice", wantPage: 1, wantPages: 1, wantTotal: 15, wantFirst: 30, wantRows: 15,
-			wantCounts:  map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3, "snoozed": 0},
+			wantCounts:  map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 1, "unopened": 10, "unreviewed": 0, "seen": 1, "mine": 0, "draft": 3, "snoozed": 0, "ignored": 0},
 			wantMinutes: map[string]int{"updated": 5, "seen": 45}, wantNoEstimate: map[string]int{"unopened": 10, "draft": 3},
 		},
 		{
 			name: "counts leave out the unestimated", path: "o/r/open?effort=XS", wantPage: 1, wantPages: 1, wantTotal: 2, wantFirst: 12, wantRows: 2, wantUnestimated: 26,
-			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 2, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 0, "draft": 0, "snoozed": 0},
+			wantCounts: map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 2, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 0, "draft": 0, "snoozed": 0, "ignored": 0},
 		},
 		{name: "only the statuses asked for wait", path: "o/r/open?effort=XS&status=changed", wantPage: 1, wantPages: 1, wantTotal: 0, wantRows: 0, wantUnestimated: 0},
 		{name: "first page", path: "o/r/open?page=1", wantPage: 1, wantPages: 2, wantTotal: 30, wantFirst: 30, wantRows: 25},
@@ -332,6 +332,82 @@ func TestOpenPRsPage(t *testing.T) {
 	}
 }
 
+func TestIgnoreCounts(t *testing.T) {
+	// A clean fixture, one PR per section: #1 alice's, not a draft, tracked
+	// with an ignore in effect and a snooze still at its head; #2 alice's,
+	// not a draft, tracked clean; #3 bob's, a draft, tracked with a snooze
+	// at its head; #4 bob's, a draft, untracked. An ignored PR counts under
+	// "ignored", out of the section its snooze or author would have given
+	// it, so each of those sections loses that PR.
+	node := func(n int, author string, draft bool, head string) string {
+		return fmt.Sprintf(`{"number":%d,"title":"PR %d","isDraft":%t,"author":{"login":%q},"headRefName":"branch-%d","headRefOid":%q,"updatedAt":"2026-10-24T10:%02d:00Z","labels":{"nodes":[]},"timelineItems":{"filteredCount":0},"reviewRequests":{"nodes":[]},"recentThreads":{"nodes":[]},"mergeable":"MERGEABLE"}`,
+			n, n, draft, author, n, head, n)
+	}
+	g := fakeGitHub(t, func(query string, _ map[string]any) string {
+		return listingJSON(t, query, "", node(1, "alice", false, "h1"), node(2, "alice", false, "h2"), node(3, "bob", true, "h3"), node(4, "bob", true, "h4"))
+	})
+	store, err := tracker.LoadStore(filepath.Join(t.TempDir(), "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	tracked := []struct {
+		n      int
+		snooze tracker.Snooze
+		ignore tracker.Ignore
+	}{
+		{1, tracker.Snooze{Head: "h1", Until: time.Now().Add(time.Hour)}, tracker.Ignore{At: time.Now()}},
+		{2, tracker.Snooze{}, tracker.Ignore{}},
+		{3, tracker.Snooze{Head: "h3"}, tracker.Ignore{}},
+	}
+	for _, tr := range tracked {
+		ref := github.PRRef{Owner: "o", Repo: "r", Number: tr.n}
+		if _, err := store.Upsert(ref.Key(), func(p *tracker.PR) {
+			p.PRRef, p.State, p.Snooze, p.Ignore = ref, "OPEN", tr.snooze, tr.ignore
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := NewServer(&tracker.Tracker{GH: g, Store: store}, store).Handler()
+
+	get := func(query string) openPage {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "http://localhost/api/repos/o/r/open?"+query, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body)
+		}
+		var got openPage
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	got := get("me=alice")
+	want := map[string]int{"review": 0, "team": 0, "changed": 0, "updated": 0, "unopened": 0, "unreviewed": 0, "seen": 0, "mine": 1, "draft": 1, "snoozed": 1, "ignored": 1}
+	if !maps.Equal(got.Counts, want) {
+		t.Errorf("counts %v, want %v", got.Counts, want)
+	}
+	// The ignored PR leaves every section it would otherwise belong to: the
+	// ignored section shows it alone, and the sections its snooze or author
+	// would have given it do not.
+	for _, tt := range []struct {
+		query string
+		want  []string
+	}{
+		{"me=alice&status=ignored", []string{"#1:ignored"}},
+		{"me=alice&status=mine", []string{"#2:mine"}},
+		{"me=alice&status=snoozed", []string{"#3:snoozed"}},
+		{"me=alice&status=draft", []string{"#4:draft"}},
+	} {
+		var rows []string
+		for _, r := range get(tt.query).PRs {
+			rows = append(rows, fmt.Sprintf("#%d:%s", r.Number, r.Status))
+		}
+		if !slices.Equal(rows, tt.want) {
+			t.Errorf("%s: rows %v, want %v", tt.query, rows, tt.want)
+		}
+	}
+}
+
 func TestPRStatus(t *testing.T) {
 	sum := func(author string, draft bool) github.PRSummary {
 		return github.PRSummary{Author: author, Draft: draft, HeadOID: "h2", ForcePushes: 1}
@@ -377,6 +453,7 @@ func TestPRStatus(t *testing.T) {
 		{name: "my own asking my team's review is mine", sum: sum("alice", false), me: "alice", asked: "o/core", want: "mine"},
 		{name: "snoozed at the head beats asking my review", sum: sum("bob", false), tracked: &tracker.PR{Snooze: tracker.Snooze{Head: "h2"}}, me: "alice", asked: "me", want: "snoozed"},
 		{name: "snoozed, pushed since", sum: sum("bob", false), tracked: &tracker.PR{Snooze: tracker.Snooze{Head: "h1"}}, me: "alice", asked: "me", want: "review"},
+		{name: "ignored, snoozed at the head", sum: sum("bob", false), tracked: &tracker.PR{Snooze: tracker.Snooze{Head: "h2"}, Ignore: tracker.Ignore{At: time.Now()}}, me: "alice", asked: "me", want: "ignored"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -385,6 +462,20 @@ func TestPRStatus(t *testing.T) {
 			}
 		})
 	}
+	// The un-ignored case reads twice, on the one tracked PR: an ignore in
+	// effect over a snooze still at its head, then the ignore cleared with
+	// the snooze still running. A single read cannot tell an un-ignored PR
+	// from one that was never ignored, so this case reads both ways.
+	t.Run("un-ignored, the snooze still lives", func(t *testing.T) {
+		p := &tracker.PR{Snooze: tracker.Snooze{Head: "h2", Until: time.Now().Add(time.Hour)}, Ignore: tracker.Ignore{At: time.Now()}}
+		if got := prStatus(sum("bob", false), p, "alice", "me"); got != "ignored" {
+			t.Errorf("with the ignore in effect, got %q, want %q", got, "ignored")
+		}
+		p.Ignore = tracker.Ignore{}
+		if got := prStatus(sum("bob", false), p, "alice", "me"); got != "snoozed" {
+			t.Errorf("with the ignore cleared, got %q, want %q", got, "snoozed")
+		}
+	})
 }
 
 func TestStateFilter(t *testing.T) {
@@ -1143,6 +1234,81 @@ func TestMarkReviewed(t *testing.T) {
 	}
 }
 
+func TestIgnore(t *testing.T) {
+	tests := []struct {
+		name     string
+		path     string
+		body     string
+		preOn    bool
+		wantCode int
+		wantOn   bool
+	}{
+		{name: "ignore", path: "o/r/1", body: `{"on":true}`, wantCode: http.StatusOK, wantOn: true},
+		{name: "un-ignore", path: "o/r/1", body: `{"on":false}`, preOn: true, wantCode: http.StatusOK},
+		{name: "no on flag", path: "o/r/1", body: `{}`, preOn: true, wantCode: http.StatusOK},
+		{name: "bad body", path: "o/r/1", body: `{"on":`, wantCode: http.StatusBadRequest},
+		{name: "untracked pull request", path: "o/r/2", body: `{"on":true}`, wantCode: http.StatusNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "state.json")
+			store, err := tracker.LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := github.PRRef{Owner: "o", Repo: "r", Number: 1}
+			if _, err := store.Upsert(ref.Key(), func(p *tracker.PR) { *p = tracker.PR{PRRef: ref} }); err != nil {
+				t.Fatal(err)
+			}
+			// The clearing cases start from an ignore in effect, so a handler
+			// that never touches the store fails them.
+			if tt.preOn {
+				if _, err := store.Update(ref.Key(), func(p *tracker.PR) { p.Ignore = tracker.Ignore{At: time.Now().Add(-time.Hour)} }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			handler := NewServer(&tracker.Tracker{Store: store}, store).Handler()
+
+			start := time.Now()
+			req := httptest.NewRequest(http.MethodPut, "http://localhost/api/prs/"+tt.path+"/ignore", strings.NewReader(tt.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tt.wantCode, rec.Body)
+			}
+			if rec.Code != http.StatusOK {
+				return
+			}
+			var got struct {
+				Ignore *tracker.Ignore `json:"ignore"`
+			}
+			if err := json.NewDecoder(rec.Body).Decode(&got); err != nil {
+				t.Fatal(err)
+			}
+			if tt.wantOn {
+				if got.Ignore == nil || got.Ignore.At.IsZero() || got.Ignore.At.Before(start) {
+					t.Errorf("returned %+v, want an ignore at %s", got.Ignore, start)
+				}
+			} else if got.Ignore != nil {
+				t.Errorf("returned %+v, want no ignore", *got.Ignore)
+			}
+			reloaded, err := tracker.LoadStore(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			stored, _ := reloaded.Get(ref.Key())
+			if tt.wantOn != !stored.Ignore.At.IsZero() {
+				t.Errorf("stored ignore %v, want on %t", stored.Ignore, tt.wantOn)
+			}
+			if tt.wantOn && stored.Ignore.At.Before(start) {
+				t.Errorf("stored ignore at %s, before the request at %s", stored.Ignore.At, start)
+			}
+		})
+	}
+}
+
 func TestPushStats(t *testing.T) {
 	g := newTestRepo(t)
 	base := g.Commit(map[string]string{"f": "a\n"})
@@ -1534,6 +1700,7 @@ func TestPendingUpdates(t *testing.T) {
 		{name: "your own", tracked: []tracker.PR{pr(1, "Alice", pushed)}, me: "alice"},
 		{name: "snoozed", tracked: []tracker.PR{pr(1, "bob", func(p *tracker.PR) { pushed(p); p.Snooze = tracker.Snooze{Head: "b"} })}, me: "alice"},
 		{name: "snoozed, pushed since", tracked: []tracker.PR{pr(1, "bob", func(p *tracker.PR) { pushed(p); p.Snooze = tracker.Snooze{Head: "a"} })}, me: "alice", want: []string{"o/r#1:updated"}},
+		{name: "ignored, pushed since", tracked: []tracker.PR{pr(1, "bob", func(p *tracker.PR) { pushed(p); p.Ignore = tracker.Ignore{At: time.Now()} })}, me: "alice"},
 		{name: "no login leaves your own in", tracked: []tracker.PR{pr(1, "alice", pushed)}, want: []string{"o/r#1:updated"}},
 		{name: "review asked, never tracked", listed: []github.PRSummary{sum(1, "bob", "Alice")}, me: "alice", want: []string{"o/r#1:review"}},
 		{name: "review asked, opened at the head", listed: []github.PRSummary{sum(1, "bob", "alice")}, tracked: []tracker.PR{pr(1, "bob", func(p *tracker.PR) { p.Seen = tracker.Seen{Head: "b", ForcePushes: 1} })}, me: "alice"},
@@ -1583,6 +1750,27 @@ func TestPendingUpdates(t *testing.T) {
 			}
 		})
 	}
+	// The un-ignored case reads twice, on the one tracked PR: an ignore in
+	// effect over a fresh push, then the ignore cleared with the push still
+	// there. An ignored PR with a fresh push contributes nothing to the
+	// bell, and un-ignoring it makes it appear again.
+	t.Run("un-ignored, the push counts", func(t *testing.T) {
+		p := pr(1, "bob", func(p *tracker.PR) { pushed(p); p.Ignore = tracker.Ignore{At: time.Now()} })
+		bell := func() []string {
+			var got []string
+			for _, u := range pendingUpdates(nil, []tracker.PR{p}, "alice") {
+				got = append(got, u.Key()+":"+u.Reason)
+			}
+			return got
+		}
+		if got := bell(); len(got) != 0 {
+			t.Errorf("with the ignore in effect, got %v, want nothing", got)
+		}
+		p.Ignore = tracker.Ignore{}
+		if got := bell(); !slices.Equal(got, []string{"o/r#1:updated"}) {
+			t.Errorf("with the ignore cleared, got %v, want [o/r#1:updated]", got)
+		}
+	})
 }
 
 func TestStackEntries(t *testing.T) {

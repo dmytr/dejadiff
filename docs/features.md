@@ -23,9 +23,10 @@ Open pull requests, sorted by what needs you first.
 
 - **Sections**: *Needs your review*, *Needs your teams' review*, *Changed
   since your review*, *Updated since you looked*, *Not opened yet*, *Not
-  reviewed yet*, *Up to date*, *Your pull requests*, *Drafts*, *Snoozed*.
+  reviewed yet*, *Up to date*, *Your pull requests*, *Drafts*, *Snoozed* and
+  *Ignored*.
 - **Row badges**: CI ✓ ✗ ●, review effort, size, comments, stack position,
-  *changes requested*, *conflicts*, *idle 47d*, Jira links.
+  *changes requested*, *conflicts*, *idle 47d*, *ignored 3d ago*, Jira links.
 - **Your own pull requests** say what blocks them.
 - **Updates bell** counts pull requests with something new for you.
 
@@ -41,7 +42,7 @@ Open pull requests, sorted by what needs you first.
 
 ![Saved view](features/saved-view.webp)
 
-**Bulk actions**: select rows (`x`), then snooze, mark seen or approve.
+**Bulk actions**: select rows (`x`), then snooze or ignore, mark seen or approve.
 
 ![Bulk selection](features/inbox-select.webp)
 
@@ -56,7 +57,7 @@ Open pull requests, sorted by what needs you first.
 - **Code owners** of the changed files.
 - **Description** card, with what changed in it since you viewed it.
 
-**⋯ menu**: sync, copy checkout command, local clone, snooze, merge,
+**⋯ menu**: sync, copy checkout command, local clone, snooze, ignore, merge,
 auto-merge, update branch.
 
 ![More menu](features/pr-more-menu.webp)
